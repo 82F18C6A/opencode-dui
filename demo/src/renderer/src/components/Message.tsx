@@ -87,17 +87,26 @@ function firstLine(text: string): string {
   return line?.trim().slice(0, 80) ?? ''
 }
 
+// 记住工具卡片的展开状态，流式刷新重建组件时不收回
+const toolOpen = new Map<string, boolean>()
+
 /** 工具调用卡片：默认折叠成一行 */
-function ToolCard(props: { name: string; state: unknown; time?: unknown }) {
+function ToolCard(props: { name: string; state: unknown; time?: unknown; stateKey?: string }) {
   const status = () => toolStatus(props.state)
-  const [open, setOpen] = createSignal(false)
+  const [open, setOpen] = createSignal(props.stateKey ? (toolOpen.get(props.stateKey) ?? false) : false)
+
+  function toggle() {
+    const next = !open()
+    setOpen(next)
+    if (props.stateKey) toolOpen.set(props.stateKey, next)
+  }
 
   const input = () => toolInput(props.state)
   const output = () => toolOutput(props.state)
 
   return (
     <div class="tool" data-status={status()} data-open={open()}>
-      <button class="tool-head" onClick={() => setOpen(!open())}>
+      <button class="tool-head" onClick={toggle}>
         <span class="tool-icon">▸</span>
         <span class="tool-name">{props.name}</span>
         <span class="tool-arg">{firstLine(input())}</span>
@@ -307,7 +316,14 @@ function AssistantMessage(props: {
                       )
                     }
                     if (block.kind === 'tool') {
-                      return <ToolCard name={block.name} state={block.state} time={block.time} />
+                      return (
+                        <ToolCard
+                          name={block.name}
+                          state={block.state}
+                          time={block.time}
+                          stateKey={block.key ?? `${props.msg.id}:${index()}`}
+                        />
+                      )
                     }
                     return <div class="process-text">{block.text}</div>
                   }}

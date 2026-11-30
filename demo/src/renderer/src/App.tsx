@@ -673,10 +673,33 @@ export default function App() {
     if (!target?.closest?.('.workspace')) setDropTargetWorkspace(null)
   }
 
+  /** 把目录移到最末 */
+  function moveWorkspaceToEnd(from: string) {
+    const keys = workspaceGroups()
+      .filter((group) => !group.orphan)
+      .map((group) => group.directory.toLowerCase())
+    const next = keys.filter((key) => key !== from)
+    next.push(from)
+    setWorkspaceOrder(next)
+    saveOrder(next)
+  }
+
+  /** 拖到列表空白处：顶部移到最前，底部移到最末 */
   function onListDrop(event: DragEvent) {
     if (!draggingWorkspace()) return
     event.preventDefault()
-    if (!dropTargetWorkspace()) moveWorkspaceToTop(draggingWorkspace()!)
+    const from = draggingWorkspace()!
+    if (!dropTargetWorkspace()) {
+      const list = event.currentTarget as HTMLElement
+      const items = Array.from(list.querySelectorAll<HTMLElement>('.workspace'))
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (first && event.clientY < first.getBoundingClientRect().top) {
+        moveWorkspaceToTop(from)
+      } else if (last && event.clientY > last.getBoundingClientRect().bottom) {
+        moveWorkspaceToEnd(from)
+      }
+    }
     setDraggingWorkspace(null)
     setDropTargetWorkspace(null)
   }
