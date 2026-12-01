@@ -252,6 +252,7 @@ export default function App() {
   } | null>(null)
   const [updatingUpdate, setUpdatingUpdate] = createSignal(false)
   const [updateProgress, setUpdateProgress] = createSignal(0)
+  const [ignoredUpdateVersion, setIgnoredUpdateVersion] = createSignal('')
   // 归档全部删除
   const [confirmDeleteAll, setConfirmDeleteAll] = createSignal(false)
   const [deletingAll, setDeletingAll] = createSignal(false)
@@ -265,6 +266,7 @@ export default function App() {
   let pollTimer: ReturnType<typeof setInterval> | undefined
   let errorTimer: ReturnType<typeof setTimeout> | undefined
   let retryTimer: ReturnType<typeof setInterval> | undefined
+  let updateTimer: ReturnType<typeof setInterval> | undefined
 
   const activeSession = createMemo(() => sessions().find((s) => s.id === activeId()))
   const activePermission = createMemo(() => permissions()[0])
@@ -857,6 +859,16 @@ export default function App() {
     }
   }
 
+  /** 检查官方 opencode 更新，同版本被忽略后不再提示 */
+  async function checkOfficialUpdate() {
+    try {
+      const info = await window.opencode.checkUpdate()
+      if (info && info.latest !== ignoredUpdateVersion()) setUpdateInfo(info)
+    } catch {
+      // 网络异常时跳过
+    }
+  }
+
   /** 下载官方安装包并启动安装 */
   async function installUpdate() {
     const info = updateInfo()
@@ -926,12 +938,8 @@ export default function App() {
       setPhase('ready')
       void subscribe()
       onCleanup(window.opencode.onDownloadProgress((percent) => setUpdateProgress(percent)))
-      void window.opencode
-        .checkUpdate()
-        .then((info) => {
-          if (info) setUpdateInfo(info)
-        })
-        .catch(() => {})
+      void checkOfficialUpdate()
+      updateTimer = setInterval(() => void checkOfficialUpdate(), 24 * 60 * 60 * 1000)
       pollTimer = setInterval(() => {
         void refreshPermissions()
         void refreshForms()
@@ -946,6 +954,7 @@ export default function App() {
   onCleanup(() => {
     clearInterval(pollTimer)
     clearInterval(retryTimer)
+    clearInterval(updateTimer)
     clearTimeout(reloadTimer)
   })
 
@@ -1736,7 +1745,13 @@ export default function App() {
                 <button class="update-ghost" onClick={() => void window.opencode.openUpdatePage()}>
                   下载页
                 </button>
-                <button class="update-ghost" onClick={() => setUpdateInfo(null)}>
+                <button
+                  class="update-ghost"
+                  onClick={() => {
+                    setIgnoredUpdateVersion(info().latest)
+                    setUpdateInfo(null)
+                  }}
+                >
                   忽略
                 </button>
               </div>
