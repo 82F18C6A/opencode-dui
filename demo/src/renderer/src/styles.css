@@ -1777,6 +1777,18 @@ button {
 }
 
 /* ---------- 已归档 ---------- */
+/* 侧边栏底部入口 */
+.sidebar-foot {
+  display: flex;
+  gap: 6px;
+  margin: 0 10px 10px;
+}
+
+.sidebar-foot .archived-entry {
+  flex: 1;
+  margin: 0;
+}
+
 .archived-entry {
   flex: none;
   margin: 0 10px 10px;
@@ -1796,6 +1808,98 @@ button {
 
 .archived-dialog {
   width: min(560px, 92vw);
+}
+
+/* token 统计弹窗 */
+.token-dialog {
+  width: min(860px, 94vw);
+}
+
+.token-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+
+.token-sum-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.token-sum-total {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.token-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.token-dot.token-input,
+.token-seg.token-input {
+  background: #7b9cff;
+}
+
+.token-dot.token-output,
+.token-seg.token-output {
+  background: #a78bfa;
+}
+
+.token-dot.token-cache,
+.token-seg.token-cache {
+  background: #5fd0c0;
+}
+
+.token-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 220px;
+  padding: 6px 0;
+}
+
+.token-col {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.token-bar {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  border-radius: 4px 4px 0 0;
+  overflow: hidden;
+  background: rgba(111, 91, 216, 0.06);
+}
+
+.token-seg {
+  width: 100%;
+  flex: none;
+}
+
+.token-axis {
+  display: flex;
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.token-axis-label {
+  flex: 1;
+  font-size: 9.5px;
+  color: var(--faint);
+  text-align: center;
+  white-space: nowrap;
 }
 
 .archived-empty {

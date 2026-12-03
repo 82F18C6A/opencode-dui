@@ -3,6 +3,12 @@ import { OpenCode } from '@opencode/client'
 import Message from './components/Message'
 import ModelPicker from './components/ModelPicker'
 import FormComposer, { type FormInfo } from './components/FormComposer'
+import TokenStats, {
+  loadTokenStats,
+  saveTokenStats,
+  localDate,
+  type TokenStatsStore,
+} from './components/TokenStats'
 import { toBlocks, type Block } from './lib/blocks'
 
 type Session = {
@@ -250,6 +256,10 @@ export default function App() {
     url: string
     sha256: string
   } | null>(null)
+  // token 统计
+  const [tokenStats, setTokenStats] = createSignal<TokenStatsStore>(loadTokenStats())
+  const [statsOpen, setStatsOpen] = createSignal(false)
+  const [scanningStats, setScanningStats] = createSignal(false)
   const [updatingUpdate, setUpdatingUpdate] = createSignal(false)
   const [updateProgress, setUpdateProgress] = createSignal(0)
   const [ignoredUpdateVersion, setIgnoredUpdateVersion] = createSignal('')
@@ -267,6 +277,7 @@ export default function App() {
   let errorTimer: ReturnType<typeof setTimeout> | undefined
   let retryTimer: ReturnType<typeof setInterval> | undefined
   let updateTimer: ReturnType<typeof setInterval> | undefined
+  let statsTimer: ReturnType<typeof setInterval> | undefined
 
   const activeSession = createMemo(() => sessions().find((s) => s.id === activeId()))
   const activePermission = createMemo(() => permissions()[0])
@@ -859,6 +870,64 @@ export default function App() {
     }
   }
 
+  /** 增量扫描所有会话的 token 用量 */
+  async function scanTokenStats() {
+    if (!client || scanningStats()) return
+    setScanningStats(true)
+    try {
+      const store = loadTokenStats()
+      const lists = [
+        ...((await client.session.list({ archived: false })).data ?? []),
+        ...((await client.session.list({ archived: true })).data ?? []),
+      ]
+      for (const session of lists) {
+        const updated = session.time?.updated ?? 0
+        // 会话没更新过就跳过
+        if (store.updatedAt[session.id] && updated <= store.updatedAt[session.id]) continue
+
+        let watermark = store.watermarks[session.id] ?? 0
+        // 本次扫描的起点水位，扫描过程中不改变
+        const base = watermark
+        let maxProcessed = watermark
+        let cursor: string | undefined
+        for (let page = 0; page < 20; page++) {
+          const res: any = await client.message.list({
+            sessionID: session.id,
+            ...(cursor ? { cursor } : { order: 'desc' }),
+          })
+          const messages = res.data ?? []
+          let reached = false
+          for (const message of messages) {
+            const created = message.time?.created ?? 0
+            if (created <= base) {
+              reached = true
+              break
+            }
+            if (message.type === 'assistant' && message.time?.completed && message.tokens) {
+              const key = localDate(created)
+              const day = store.days[key] ?? { input: 0, output: 0, cache: 0 }
+              day.input += message.tokens.input ?? 0
+              day.output += (message.tokens.output ?? 0) + (message.tokens.reasoning ?? 0)
+              day.cache += message.tokens.cache?.read ?? 0
+              store.days[key] = day
+              maxProcessed = Math.max(maxProcessed, created)
+            }
+          }
+          if (reached || !res.cursor?.next) break
+          cursor = res.cursor.next
+        }
+        store.watermarks[session.id] = maxProcessed
+        store.updatedAt[session.id] = updated
+      }
+      saveTokenStats(store)
+      setTokenStats(store)
+    } catch {
+      // 扫描失败不影响使用，下次再试
+    } finally {
+      setScanningStats(false)
+    }
+  }
+
   /** 检查官方 opencode 更新，同版本被忽略后不再提示 */
   async function checkOfficialUpdate() {
     try {
@@ -940,6 +1009,9 @@ export default function App() {
       onCleanup(window.opencode.onDownloadProgress((percent) => setUpdateProgress(percent)))
       void checkOfficialUpdate()
       updateTimer = setInterval(() => void checkOfficialUpdate(), 24 * 60 * 60 * 1000)
+      // 启动后延迟做一次增量统计，之后每 10 分钟补一次
+      setTimeout(() => void scanTokenStats(), 5000)
+      statsTimer = setInterval(() => void scanTokenStats(), 10 * 60 * 1000)
       pollTimer = setInterval(() => {
         void refreshPermissions()
         void refreshForms()
@@ -955,6 +1027,7 @@ export default function App() {
     clearInterval(pollTimer)
     clearInterval(retryTimer)
     clearInterval(updateTimer)
+    clearInterval(statsTimer)
     clearTimeout(reloadTimer)
   })
 
@@ -1442,15 +1515,30 @@ export default function App() {
     if (files && files.length) addFiles(files)
   }
 
-  /** 右侧导航滚到顶部时加载更早的消息 */
-  async function onNavScroll(event: Event) {
-    const element = event.currentTarget as HTMLDivElement
-    if (element.scrollTop > 0 || loadingOlder() || !olderCursor()) return
+  /** 从右侧导航加载更早的消息，保持导航当前位置 */
+  async function loadOlderFromNav(element: HTMLDivElement) {
+    if (loadingOlder() || !olderCursor()) return
     const before = element.scrollHeight
     await loadOlder()
     requestAnimationFrame(() => {
       element.scrollTop += element.scrollHeight - before
     })
+  }
+
+  /** 右侧导航滚到顶部时加载更早的消息 */
+  function onNavScroll(event: Event) {
+    const element = event.currentTarget as HTMLDivElement
+    if (element.scrollTop > 0) return
+    void loadOlderFromNav(element)
+  }
+
+  /** 导航内容不足一屏时，继续向上滚轮也触发加载 */
+  function onNavWheel(event: WheelEvent) {
+    const element = event.currentTarget as HTMLDivElement
+    if (event.deltaY >= 0 || element.scrollTop > 0) return
+    if (loadingOlder() || !olderCursor()) return
+    event.preventDefault()
+    void loadOlderFromNav(element)
   }
 
   /** 拖动输入框上边缘调整高度 */
@@ -1709,9 +1797,20 @@ export default function App() {
             }}
           </For>
         </div>
-        <button class="archived-entry" onClick={() => void openArchived()}>
-          已归档
-        </button>
+        <div class="sidebar-foot">
+          <button class="archived-entry" onClick={() => void openArchived()}>
+            已归档
+          </button>
+          <button
+            class="archived-entry"
+            onClick={() => {
+              setStatsOpen(true)
+              void scanTokenStats()
+            }}
+          >
+            Token 统计
+          </button>
+        </div>
       </aside>
 
       <main class="main">
@@ -1795,14 +1894,14 @@ export default function App() {
 
           <Show when={userPrompts().length}>
             <div class="nav-zone" onMouseEnter={revealCurrentPrompt}>
-              <div class="nav-ticks" onScroll={onNavScroll}>
+              <div class="nav-ticks" onScroll={onNavScroll} onWheel={onNavWheel}>
                 <For each={userPrompts()}>
                   {(_, index) => (
                     <span class="nav-tick" classList={{ current: index() === currentPromptIndex() }} />
                   )}
                 </For>
               </div>
-              <div class="message-nav" ref={navPanel} onScroll={onNavScroll}>
+              <div class="message-nav" ref={navPanel} onScroll={onNavScroll} onWheel={onNavWheel}>
                 <For each={userPrompts()}>
                   {(prompt, index) => (
                     <button
@@ -2086,6 +2185,10 @@ export default function App() {
           </div>
         )}
       </Show>
+      <Show when={statsOpen()}>
+        <TokenStats stats={tokenStats()} onClose={() => setStatsOpen(false)} />
+      </Show>
+
       <Show when={previewImage()}>
         <div class="image-lightbox" onClick={() => setPreviewImage(null)}>
           <img src={previewImage() ?? ''} alt="预览" />
