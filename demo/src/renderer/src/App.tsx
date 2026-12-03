@@ -326,12 +326,25 @@ export default function App() {
       if (!current.length) return
       const last = current[current.length - 1]
       const blocks: Block[] = []
+      const localByAfter = new Map(
+        localMessages().map((item) => [item.afterMessageId, item]),
+      )
       for (let i = 0; i < current.length; i++) {
         const message = current[i]
         const messageBlocks = toBlocks(message.content)
         // 给块挂上稳定 key，流式刷新时不重建思考块的展开状态
         for (let j = 0; j < messageBlocks.length; j++) {
           messageBlocks[j].key = `${message.id}:${j}`
+        }
+        // 这条消息里有提问的话，把问答记录放进过程里
+        const qa = localByAfter.get(message.id)
+        if (qa) {
+          messageBlocks.push({
+            kind: 'qa',
+            question: qa.question ?? '',
+            answer: qa.answer ?? '',
+            key: `${message.id}:qa`,
+          })
         }
         if (i === current.length - 1) {
           // 最后一条：文本作为最终回答，其余进折叠区
@@ -362,15 +375,7 @@ export default function App() {
   const activeForm = createMemo(() => forms()[0])
 
   // 消息流里额外插入的本地记录，插到对应提问消息之后
-  const allMessages = createMemo(() => {
-    const list = [...messages()]
-    for (const local of localMessages()) {
-      const index = list.findIndex((item) => item?.id === local.afterMessageId)
-      if (index >= 0) list.splice(index + 1, 0, local)
-      else list.push(local)
-    }
-    return list
-  })
+  const allMessages = createMemo(() => [...messages()])
 
   // 工作目录 → 会话的两级分组
   const workspaceGroups = createMemo<WorkspaceGroup[]>(() => {
@@ -1273,13 +1278,19 @@ export default function App() {
         })
         .filter(Boolean)
         .join('；')
+      const question =
+        form.fields
+          .filter((field) => !field.hidden && field.type !== 'external')
+          .map((field) => [field.title, field.description].filter(Boolean).join('：'))
+          .filter(Boolean)
+          .join('；') || form.title
       setLocalMessages((prev) => [
         ...prev,
         {
           id: `local-${Date.now()}`,
-          type: 'user',
-          text: `你回答了：${summary || '（空）'}`,
-          local: true,
+          type: 'qa',
+          question,
+          answer: summary || '（空）',
           afterMessageId: (form as any).metadata?.tool?.messageID,
         },
       ])

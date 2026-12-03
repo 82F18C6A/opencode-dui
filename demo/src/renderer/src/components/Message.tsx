@@ -325,6 +325,14 @@ function AssistantMessage(props: {
                         />
                       )
                     }
+                    if (block.kind === 'qa') {
+                      return (
+                        <div class="process-qa">
+                          <div class="process-qa-q">问：{block.question}</div>
+                          <div class="process-qa-a">答：{block.answer}</div>
+                        </div>
+                      )
+                    }
                     return <div class="process-text">{block.text}</div>
                   }}
                 </For>

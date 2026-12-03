@@ -651,6 +651,26 @@ button {
   overflow-wrap: anywhere;
 }
 
+/* 折叠区里的提问与回答 */
+.process-qa {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.6);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.process-qa-q {
+  color: var(--dim);
+}
+
+.process-qa-a {
+  margin-top: 4px;
+  color: var(--text);
+}
+
 .msg-assistant {
   display: flex;
   flex-direction: column;
