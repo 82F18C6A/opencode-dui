@@ -21,6 +21,7 @@ const BRAND_ORDER = [
   'mimo',
   'minimax',
   'longcat',
+  'hy',
   'grok',
 ]
 
@@ -31,10 +32,16 @@ function isFree(model: Model): boolean {
   return /free/i.test(`${model.id} ${model.name ?? ''}`)
 }
 
+/** 品牌是否匹配；hy 按独立词匹配，覆盖 hy4/hy5，避免误中 hydrogen */
+function brandMatches(text: string, brand: string): boolean {
+  if (brand === 'hy') return /\bhy\d*\b/i.test(text)
+  return text.includes(brand)
+}
+
 /** 品牌在排序里的位置 */
 function brandIndex(model: Model): number {
   const text = `${model.id} ${model.name ?? ''}`.toLowerCase()
-  const index = BRAND_ORDER.findIndex((brand) => text.includes(brand))
+  const index = BRAND_ORDER.findIndex((brand) => brandMatches(text, brand))
   return index === -1 ? BRAND_ORDER.length : index
 }
 
@@ -42,7 +49,7 @@ function brandIndex(model: Model): number {
 function groupOf(model: Model): string | null {
   if (model.enabled === false) return null
   const text = `${model.id} ${model.name ?? ''}`.toLowerCase()
-  const branded = BRAND_ORDER.some((brand) => text.includes(brand))
+  const branded = BRAND_ORDER.some((brand) => brandMatches(text, brand))
 
   if (model.providerID === 'opencode') {
     if (!branded) return null
