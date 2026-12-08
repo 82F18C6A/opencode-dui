@@ -1784,6 +1784,9 @@ export default function App() {
                               when={renamingId() === session.id}
                               fallback={
                                 <button class="session-item" onClick={() => void openSession(session.id)}>
+                                  <Show when={running()[session.id]}>
+                                    <span class="session-running" title="执行中" />
+                                  </Show>
                                   <span
                                     class="session-title"
                                     onDblClick={(event) => {

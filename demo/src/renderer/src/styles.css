@@ -269,12 +269,34 @@ button {
   flex: 1;
   min-width: 0;
   display: flex;
+  align-items: center;
+  gap: 6px;
   border: 0;
   background: transparent;
   border-radius: 8px;
   padding: 7px 8px;
   color: var(--dim);
   text-align: left;
+}
+
+/* 执行中的会话标记 */
+.session-running {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: session-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes session-pulse {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 .session-item:hover {
@@ -286,6 +308,8 @@ button {
 }
 
 .session-title {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
