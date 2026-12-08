@@ -278,6 +278,8 @@ export default function App() {
   let retryTimer: ReturnType<typeof setInterval> | undefined
   let updateTimer: ReturnType<typeof setInterval> | undefined
   let statsTimer: ReturnType<typeof setInterval> | undefined
+  let modelsTimer: ReturnType<typeof setInterval> | undefined
+  let loadingModels = false
 
   const activeSession = createMemo(() => sessions().find((s) => s.id === activeId()))
   const activePermission = createMemo(() => permissions()[0])
@@ -988,10 +990,7 @@ export default function App() {
       client = OpenCode.make({ baseUrl: endpoint.url, headers: endpoint.headers })
       const res = await client.session.list({ archived: false })
       setSessions(res.data ?? [])
-      void client.model
-        .list()
-        .then((modelRes: any) => setModels(modelRes.data ?? []))
-        .catch(() => {})
+      void loadModels()
       void client.project
         .list()
         .then((projectRes: any) => {
@@ -1021,7 +1020,10 @@ export default function App() {
         void refreshPermissions()
         void refreshForms()
         void refreshSessions()
+        // 模型列表为空说明还没加载成功，继续重试
+        if (!models().length) void loadModels()
       }, 2500)
+      modelsTimer = setInterval(() => void loadModels(), 10 * 60 * 1000)
     } catch (error) {
       setErrorText(error instanceof Error ? error.message : String(error))
       setPhase('error')
@@ -1033,6 +1035,7 @@ export default function App() {
     clearInterval(retryTimer)
     clearInterval(updateTimer)
     clearInterval(statsTimer)
+    clearInterval(modelsTimer)
     clearTimeout(reloadTimer)
   })
 
@@ -1129,6 +1132,29 @@ export default function App() {
       await openSession(session.id)
     } catch (error) {
       setErrorText(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  /** 拉取模型列表，失败或为空时重试几次 */
+  async function loadModels() {
+    if (!client || loadingModels) return
+    loadingModels = true
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const res: any = await client.model.list()
+          const list = res?.data ?? res ?? []
+          if (Array.isArray(list) && list.length) {
+            setModels(list)
+            return
+          }
+        } catch {
+          // 服务可能还没就绪，稍后重试
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)))
+      }
+    } finally {
+      loadingModels = false
     }
   }
 
@@ -2013,7 +2039,14 @@ export default function App() {
               />
               <div class="composer-bar">
                 <div class="composer-info">
-                  <button class="model-chip" disabled={!activeId()} onClick={() => setPickerOpen(true)}>
+                  <button
+                    class="model-chip"
+                    disabled={!activeId()}
+                    onClick={() => {
+                      if (!models().length) void loadModels()
+                      setPickerOpen(true)
+                    }}
+                  >
                     <span class="model-chip-name">{currentModel()?.name ?? '选择模型'}</span>
                     <svg class="model-chip-chev" viewBox="0 0 24 24" aria-hidden="true">
                       <path d="M7 10l5 5 5-5" />
