@@ -58,6 +58,7 @@ export default function FormComposer(props: {
 }) {
   const [answers, setAnswers] = createSignal<FormAnswer>(initialAnswers(props.form))
   const [customs, setCustoms] = createSignal<Record<string, string>>({})
+  const [collapsed, setCollapsed] = createSignal(false)
   let loadedFormId = props.form.id
 
   createEffect(() => {
@@ -125,7 +126,7 @@ export default function FormComposer(props: {
   }
 
   return (
-    <div class="form-composer">
+    <div class="form-composer" classList={{ collapsed: collapsed() }}>
       <div class="form-composer-head">
         <span class="form-composer-title">{props.form.title}</span>
         <button class="form-composer-close" title="取消提问" onClick={props.onCancel}>
@@ -133,7 +134,7 @@ export default function FormComposer(props: {
         </button>
       </div>
 
-      <div class="form-composer-body">
+      <div class="form-composer-body" style={{ display: collapsed() ? 'none' : undefined }}>
         <For each={visibleFields()}>
           {(field) => (
             <div class="form-field">
@@ -274,7 +275,7 @@ export default function FormComposer(props: {
         </For>
       </div>
 
-      <div class="form-composer-foot">
+      <div class="form-composer-foot" style={{ display: collapsed() ? 'none' : undefined }}>
         <button class="ghost" onClick={props.onCancel}>
           取消
         </button>
@@ -282,6 +283,10 @@ export default function FormComposer(props: {
           {props.submitting ? '提交中…' : '提交'}
         </button>
       </div>
+
+      <button class="form-composer-handle" onClick={() => setCollapsed(!collapsed())}>
+        {collapsed() ? '展开提问' : '收起提问'}
+      </button>
     </div>
   )
 }

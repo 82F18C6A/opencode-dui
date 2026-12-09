@@ -1097,6 +1097,28 @@ button {
   color: var(--text);
 }
 
+/* 提问框底部的收起/展开入口 */
+.form-composer-handle {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: 11px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.form-composer-handle:hover {
+  color: var(--dim);
+}
+
+.form-composer.collapsed {
+  padding-bottom: 8px;
+}
+
 .form-composer-body {
   display: flex;
   flex-direction: column;
