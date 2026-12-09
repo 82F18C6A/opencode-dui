@@ -86,7 +86,7 @@ function formatSize(bytes: number): string {
 }
 
 // 粘贴文本超过这个长度就转成 txt 附件
-const PASTE_TEXT_THRESHOLD = 2000
+const PASTE_TEXT_THRESHOLD = 800
 
 /** 拼接消息内容里的文本，用于判断本地和服务端谁的更完整 */
 function joinTextContent(content: unknown): string {
