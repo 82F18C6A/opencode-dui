@@ -85,6 +85,9 @@ function formatSize(bytes: number): string {
   return `${bytes} B`
 }
 
+// 粘贴文本超过这个长度就转成 txt 附件
+const PASTE_TEXT_THRESHOLD = 2000
+
 /** 拼接消息内容里的文本，用于判断本地和服务端谁的更完整 */
 function joinTextContent(content: unknown): string {
   if (!Array.isArray(content)) return ''
@@ -206,6 +209,7 @@ export default function App() {
   const [attachments, setAttachments] = createSignal<Attachment[]>([])
   const [lastSentImages, setLastSentImages] = createSignal<string[]>([])
   const [previewImage, setPreviewImage] = createSignal<string | null>(null)
+  const [previewText, setPreviewText] = createSignal<{ name: string; content: string } | null>(null)
   const [sending, setSending] = createSignal(false)
   // 正在运行的会话表，值为 true 表示该会话占用执行
   const [running, setRunning] = createSignal<Record<string, true>>({})
@@ -1536,12 +1540,41 @@ export default function App() {
     setAttachments((prev) => prev.filter((item) => item.id !== id))
   }
 
-  /** 粘贴图片或文本文件 */
+  /** 把大段粘贴文本转成 txt 附件 */
+  function addPastedText(text: string) {
+    const size = new Blob([text]).size
+    if (size > 1024 * 1024) {
+      showError('粘贴内容超过 1 MB，请改用文件')
+      return
+    }
+    const firstLine = text.split(/\r?\n/).find((line) => line.trim()) ?? '粘贴内容'
+    const name = `${firstLine.trim().slice(0, 40).replace(/[\\/:*?"<>|]/g, '_') || '粘贴内容'}.txt`
+    const base64 = btoa(unescape(encodeURIComponent(text)))
+    setAttachments((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        kind: 'text',
+        name,
+        dataUrl: `data:text/plain;base64,${base64}`,
+        type: 'text/plain',
+        size,
+      },
+    ])
+  }
+
+  /** 粘贴图片、文本文件或大段文本 */
   function onComposerPaste(event: ClipboardEvent) {
     const files = event.clipboardData?.files
     if (files && files.length) {
       event.preventDefault()
       addFiles(files)
+      return
+    }
+    const text = event.clipboardData?.getData('text') ?? ''
+    if (text.length > PASTE_TEXT_THRESHOLD) {
+      event.preventDefault()
+      addPastedText(text)
     }
   }
 
@@ -2008,10 +2041,26 @@ export default function App() {
                         <Show
                           when={item.kind === 'image'}
                           fallback={
-                            <div class="attachment-file" title={item.name}>
+                            <button
+                              class="attachment-file"
+                              title={item.name}
+                              onClick={() => {
+                                try {
+                                  const base64 = item.dataUrl.split(',')[1] ?? ''
+                                  const binary = atob(base64)
+                                  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0))
+                                  setPreviewText({
+                                    name: item.name,
+                                    content: new TextDecoder().decode(bytes),
+                                  })
+                                } catch {
+                                  // 解码失败时忽略
+                                }
+                              }}
+                            >
                               <span class="attachment-file-name">{item.name}</span>
                               <span class="attachment-file-size">{formatSize(item.size)}</span>
-                            </div>
+                            </button>
                           }
                         >
                           <img
@@ -2234,6 +2283,20 @@ export default function App() {
       </Show>
       <Show when={statsOpen()}>
         <TokenStats stats={tokenStats()} onClose={() => setStatsOpen(false)} />
+      </Show>
+
+      <Show when={previewText()}>
+        {(item) => (
+          <div class="overlay" onClick={() => setPreviewText(null)}>
+            <div class="dialog text-preview-dialog" onClick={(event) => event.stopPropagation()}>
+              <div class="dialog-title">{item().name}</div>
+              <pre class="text-preview-content">{item().content}</pre>
+              <div class="dialog-actions">
+                <button onClick={() => setPreviewText(null)}>关闭</button>
+              </div>
+            </div>
+          </div>
+        )}
       </Show>
 
       <Show when={previewImage()}>
