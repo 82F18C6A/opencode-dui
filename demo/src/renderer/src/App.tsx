@@ -1658,6 +1658,8 @@ export default function App() {
     setInput('')
     setAttachments([])
     setInterruptNotice(null)
+    // 发送后回到最新消息位置（底部）
+    scrollToBottom()
     try {
       await client.session.prompt({
         sessionID: id,
