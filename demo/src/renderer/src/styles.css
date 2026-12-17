@@ -591,6 +591,44 @@ button {
   margin-bottom: 8px;
 }
 
+/* 用户消息里的文本文件 */
+.msg-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.msg-file {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 220px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.msg-file:hover {
+  border-color: var(--border-strong);
+}
+
+.msg-file-name {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-file-size {
+  font-size: 10.5px;
+  color: var(--faint);
+}
+
 .msg-images img {
   max-width: 180px;
   max-height: 180px;

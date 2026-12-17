@@ -44,8 +44,14 @@ function ReasoningBlock(props: { text: string; ms?: number; stateKey: string }) 
   )
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  streaming: '生成中',
+/** 格式化文件大小 */
+function formatFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${bytes} B`
+}
+
+const STATUS_LABEL: Record<string, string> = {  streaming: '生成中',
   running: '执行中',
   completed: '完成',
   error: '失败',
@@ -137,6 +143,35 @@ function ToolCard(props: { name: string; state: unknown; time?: unknown; stateKe
 }
 
 /** 一条消息 */
+/** 解码 base64 大小 */
+function base64Size(data: string): number {
+  return Math.floor((data.length * 3) / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0)
+}
+
+/** 从服务端消息里取文本附件 */
+function serverTextFiles(msg: any): Array<{ name: string; dataUrl: string; size: number }> {
+  const list = Array.isArray(msg?.files) ? msg.files : []
+  return list
+    .filter((file: any) => String(file?.mime ?? '').startsWith('text/'))
+    .map((file: any) => {
+      const data = String(file.data ?? '')
+      const mime = String(file.mime ?? 'text/plain')
+      return {
+        name: String(file.name ?? 'file.txt'),
+        dataUrl: `data:${mime};base64,${data}`,
+        size: base64Size(data),
+      }
+    })
+}
+
+/** 从服务端消息里取图片附件 */
+function serverImages(msg: any): string[] {
+  const list = Array.isArray(msg?.files) ? msg.files : []
+  return list
+    .filter((file: any) => String(file?.mime ?? '').startsWith('image/'))
+    .map((file: any) => `data:${file.mime};base64,${file.data}`)
+}
+
 export default function Message(props: {
   msg: any
   index: number
@@ -147,8 +182,20 @@ export default function Message(props: {
   running?: boolean
   images?: string[]
   onPreviewImage?: (url: string) => void
+  files?: Array<{ name: string; dataUrl: string; size: number }>
+  onPreviewText?: (file: { name: string; dataUrl: string; size: number }) => void
 }) {
   const msg = () => props.msg
+
+  // 服务端已存附件时优先用服务的，本地缓存只在前端刚发完的瞬间兜底
+  const images = () => {
+    const server = serverImages(msg())
+    return server.length ? server : (props.images ?? [])
+  }
+  const files = () => {
+    const server = serverTextFiles(msg())
+    return server.length ? server : (props.files ?? [])
+  }
 
   return (
     <Show
@@ -171,11 +218,11 @@ export default function Message(props: {
             </svg>
           </button>
         </Show>
-        <div class="msg-user">
+        <div class="msg-user" data-message-id={msg().id}>
           <span class="who">你</span>
-          <Show when={props.images?.length}>
+          <Show when={images().length}>
             <div class="msg-images">
-              <For each={props.images}>
+              <For each={images()}>
                 {(url) => (
                   <img
                     src={url}
@@ -183,6 +230,22 @@ export default function Message(props: {
                     onClick={() => props.onPreviewImage?.(url)}
                     onError={(event) => event.currentTarget.remove()}
                   />
+                )}
+              </For>
+            </div>
+          </Show>
+          <Show when={files().length}>
+            <div class="msg-files">
+              <For each={files()}>
+                {(file) => (
+                  <button
+                    class="msg-file"
+                    title={file.name}
+                    onClick={() => props.onPreviewText?.(file)}
+                  >
+                    <span class="msg-file-name">{file.name}</span>
+                    <span class="msg-file-size">{formatFileSize(file.size)}</span>
+                  </button>
                 )}
               </For>
             </div>

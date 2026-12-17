@@ -208,6 +208,9 @@ export default function App() {
   const [sidebarWidth, setSidebarWidth] = createSignal(loadSidebarWidth())
   const [attachments, setAttachments] = createSignal<Attachment[]>([])
   const [lastSentImages, setLastSentImages] = createSignal<string[]>([])
+  const [lastSentFiles, setLastSentFiles] = createSignal<
+    Array<{ name: string; dataUrl: string; size: number }>
+  >([])
   const [previewImage, setPreviewImage] = createSignal<string | null>(null)
   const [previewText, setPreviewText] = createSignal<{ name: string; content: string } | null>(null)
   const [sending, setSending] = createSignal(false)
@@ -295,14 +298,22 @@ export default function App() {
 
   const activeWorkspace = createMemo(() => activeSession()?.location?.directory ?? null)
   const hasMore = createMemo(() => Boolean(olderCursor()))
-  // 右侧导航条只列用户提问
+  // 右侧导航条列出用户提问，纯附件消息显示文件名前几位
   const userPrompts = createMemo(() =>
     messages()
       .filter((message) => message?.type === 'user')
-      .map((message) => ({
-        id: String(message?.id ?? ''),
-        text: String(message?.text ?? '').replace(/\s+/g, ' ').trim(),
-      })),
+      .map((message) => {
+        const text = String(message?.text ?? '').replace(/\s+/g, ' ').trim()
+        const fileName = String(message?.files?.[0]?.name ?? '').trim()
+        return {
+          id: String(message?.id ?? ''),
+          text:
+            text ||
+            (fileName
+              ? `复制文本: ${fileName.replace(/\.txt$/i, '').slice(0, 12)}`
+              : '复制了一段文本'),
+        }
+      }),
   )
 
   // 最后一条用户消息，只有它能撤销
@@ -314,11 +325,18 @@ export default function App() {
     return undefined
   })
 
-  // 每轮的最后一条 assistant，只有它是最终回答
-  // 当前轮的最后一条，用来决定是否显示「执行中」
+  // 当前轮的最后一条 assistant，用来决定是否显示「执行中」
   const currentTurnFinalId = createMemo(() => {
     const list = messages()
+    let lastUserIndex = -1
     for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i]?.type === 'user') {
+        lastUserIndex = i
+        break
+      }
+    }
+    if (lastUserIndex === -1) return null
+    for (let i = list.length - 1; i > lastUserIndex; i--) {
       if (list[i]?.type === 'assistant') return list[i].id
     }
     return null
@@ -835,6 +853,7 @@ export default function App() {
       setOlderCursor(null)
       setLocalMessages([])
       setLastSentImages([])
+      setLastSentFiles([])
     }
     setInterruptNotice(null)
     const directory = sessions().find((session) => session.id === id)?.location?.directory
@@ -1417,12 +1436,15 @@ export default function App() {
   /** 根据滚动位置更新当前读到的提问序号 */
   function updateCurrentPrompt() {
     if (!scroller) return
-    const nodes = scroller.querySelectorAll<HTMLElement>('.msg-user')
-    if (!nodes.length) return
+    const prompts = userPrompts()
+    if (!prompts.length) return
     const marker = scroller.getBoundingClientRect().top + scroller.clientHeight / 2
     let index = 0
-    nodes.forEach((node, i) => {
-      if (node.getBoundingClientRect().top <= marker) index = i
+    prompts.forEach((prompt, i) => {
+      const node = scroller?.querySelector<HTMLElement>(
+        `.msg-user[data-message-id="${CSS.escape(prompt.id)}"]`,
+      )
+      if (node && node.getBoundingClientRect().top <= marker) index = i
     })
     setCurrentPromptIndex(index)
   }
@@ -1437,8 +1459,12 @@ export default function App() {
 
   /** 跳到某条用户提问并高亮，滚动结束后再出现高亮 */
   function jumpToPrompt(index: number) {
-    const nodes = scroller?.querySelectorAll<HTMLElement>('.msg-user')
-    const node = nodes?.[index]
+    const prompt = userPrompts()[index]
+    const node = prompt
+      ? scroller?.querySelector<HTMLElement>(
+          `.msg-user[data-message-id="${CSS.escape(prompt.id)}"]`,
+        )
+      : null
     if (!node || !scroller) return
 
     let shown = false
@@ -1538,6 +1564,18 @@ export default function App() {
 
   function removeAttachment(id: string) {
     setAttachments((prev) => prev.filter((item) => item.id !== id))
+  }
+
+  /** 预览文本附件内容 */
+  function previewTextFile(file: { name: string; dataUrl: string }) {
+    try {
+      const base64 = file.dataUrl.split(',')[1] ?? ''
+      const binary = atob(base64)
+      const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0))
+      setPreviewText({ name: file.name, content: new TextDecoder().decode(bytes) })
+    } catch {
+      // 解码失败时忽略
+    }
   }
 
   /** 把大段粘贴文本转成 txt 附件 */
@@ -1671,7 +1709,12 @@ export default function App() {
       // prompt 只是入队，先乐观置忙，后续事件再校准
       if (!running) setSessionRunning(id, true)
       setErrorBanner(null)
-      setLastSentImages(snapshot.map((item) => item.dataUrl))
+      setLastSentImages(snapshot.filter((item) => item.kind === 'image').map((item) => item.dataUrl))
+      setLastSentFiles(
+        snapshot
+          .filter((item) => item.kind === 'text')
+          .map((item) => ({ name: item.name, dataUrl: item.dataUrl, size: item.size })),
+      )
       await refreshMessages()
     } catch (error) {
       if (!running) setSessionRunning(id, false)
@@ -1958,6 +2001,12 @@ export default function App() {
                       ? lastSentImages()
                       : undefined
                   }
+                  files={
+                    msg?.type === 'user' && msg?.id === lastUserMessage()?.id
+                      ? lastSentFiles()
+                      : undefined
+                  }
+                  onPreviewText={previewTextFile}
                   onPreviewImage={setPreviewImage}
                 />
               )}
@@ -1982,10 +2031,10 @@ export default function App() {
                     <button
                       class="nav-item"
                       classList={{ current: index() === currentPromptIndex() }}
-                      title={prompt.text}
+                      title={prompt.text || '复制了一段文本'}
                       onClick={() => jumpToPrompt(index())}
                     >
-                      {prompt.text || '（空消息）'}
+                      {prompt.text || '复制了一段文本'}
                     </button>
                   )}
                 </For>
