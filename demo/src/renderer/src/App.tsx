@@ -88,6 +88,28 @@ function formatSize(bytes: number): string {
 // 粘贴文本超过这个长度就转成 txt 附件
 const PASTE_TEXT_THRESHOLD = 800
 
+const STEER_IDS_KEY = 'opencode.steerMessageIds'
+
+/** 读取执行中插入过的消息 id */
+function loadSteerIds(): string[] {
+  try {
+    const raw = localStorage.getItem(STEER_IDS_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** 写回执行中插入过的消息 id */
+function saveSteerIds(list: string[]) {
+  try {
+    localStorage.setItem(STEER_IDS_KEY, JSON.stringify(list))
+  } catch {
+    // 写不进去时忽略
+  }
+}
+
 /** 拼接消息内容里的文本，用于判断本地和服务端谁的更完整 */
 function joinTextContent(content: unknown): string {
   if (!Array.isArray(content)) return ''
@@ -256,6 +278,38 @@ export default function App() {
   const [submittingForm, setSubmittingForm] = createSignal(false)
   // 本地记录的回答，插入消息流显示
   const [localMessages, setLocalMessages] = createSignal<any[]>([])
+  // 执行中插入的消息，归到当前轮的过程里
+  const [steerIds, setSteerIds] = createSignal<string[]>(loadSteerIds())
+  // 执行中插入的消息：本地记录 + 按时间特征自动识别（紧跟在 assistant 完成之后）
+  const effectiveSteerIds = createMemo(() => {
+    const set = new Set(steerIds())
+    const list = messages()
+    for (let i = 0; i < list.length; i++) {
+      const message = list[i]
+      if (message?.type !== 'user') continue
+      for (let j = i - 1; j >= 0; j--) {
+        const prev = list[j]
+        if (prev?.type === 'assistant') {
+          const completed = prev.time?.completed
+          const created = message.time?.created ?? 0
+          if (typeof completed === 'number' && created >= completed && created - completed < 500) {
+            set.add(message.id)
+          }
+          break
+        }
+        if (prev?.type === 'user') break
+      }
+    }
+    return set
+  })
+  // 已发出、还没在消息列表里认领的插入文本
+  const [pendingSteers, setPendingSteers] = createSignal<string[]>([])
+  function addSteerId(id: string) {
+    if (!id || steerIds().includes(id)) return
+    const next = [...steerIds(), id]
+    setSteerIds(next)
+    saveSteerIds(next)
+  }
   // 官方 opencode 更新提示
   const [updateInfo, setUpdateInfo] = createSignal<{
     current: string
@@ -299,9 +353,10 @@ export default function App() {
   const activeWorkspace = createMemo(() => activeSession()?.location?.directory ?? null)
   const hasMore = createMemo(() => Boolean(olderCursor()))
   // 右侧导航条列出用户提问，纯附件消息显示文件名前几位
-  const userPrompts = createMemo(() =>
-    messages()
-      .filter((message) => message?.type === 'user')
+  const userPrompts = createMemo(() => {
+    const ids = new Set(effectiveSteerIds())
+    return messages()
+      .filter((message) => message?.type === 'user' && !ids.has(message.id))
       .map((message) => {
         const text = String(message?.text ?? '').replace(/\s+/g, ' ').trim()
         const fileName = String(message?.files?.[0]?.name ?? '').trim()
@@ -313,8 +368,8 @@ export default function App() {
               ? `复制文本: ${fileName.replace(/\.txt$/i, '').slice(0, 12)}`
               : '复制了一段文本'),
         }
-      }),
-  )
+      })
+  })
 
   // 最后一条用户消息，只有它能撤销
   const lastUserMessage = createMemo(() => {
@@ -328,9 +383,10 @@ export default function App() {
   // 当前轮的最后一条 assistant，用来决定是否显示「执行中」
   const currentTurnFinalId = createMemo(() => {
     const list = messages()
+    const steerSet = new Set(effectiveSteerIds())
     let lastUserIndex = -1
     for (let i = list.length - 1; i >= 0; i--) {
-      if (list[i]?.type === 'user') {
+      if (list[i]?.type === 'user' && !steerSet.has(list[i].id)) {
         lastUserIndex = i
         break
       }
@@ -344,17 +400,30 @@ export default function App() {
   const turns = createMemo(() => {
     const map = new Map<string, Block[]>()
     const list = messages()
+    const steerSet = new Set(effectiveSteerIds())
     let current: any[] = []
 
     const flush = () => {
       if (!current.length) return
-      const last = current[current.length - 1]
+      const last = [...current].reverse().find((message) => message?.type === 'assistant')
+      if (!last) {
+        current = []
+        return
+      }
       const blocks: Block[] = []
       const localByAfter = new Map(
         localMessages().map((item) => [item.afterMessageId, item]),
       )
-      for (let i = 0; i < current.length; i++) {
-        const message = current[i]
+      for (const message of current) {
+        if (message?.type === 'user') {
+          // 执行中插入的消息：作为过程里的追加信息，不开启新一轮
+          blocks.push({
+            kind: 'steer',
+            text: String(message.text ?? ''),
+            key: `${message.id}:steer`,
+          })
+          continue
+        }
         const messageBlocks = toBlocks(message.content)
         // 给块挂上稳定 key，流式刷新时不重建思考块的展开状态
         for (let j = 0; j < messageBlocks.length; j++) {
@@ -370,7 +439,7 @@ export default function App() {
             key: `${message.id}:qa`,
           })
         }
-        if (i === current.length - 1) {
+        if (message.id === last.id) {
           // 最后一条：文本作为最终回答，其余进折叠区
           for (const block of messageBlocks) {
             if (block.kind !== 'text') blocks.push(block)
@@ -386,6 +455,10 @@ export default function App() {
 
     for (const message of list) {
       if (message?.type === 'user') {
+        if (steerSet.has(message.id)) {
+          current.push(message)
+          continue
+        }
         flush()
         continue
       }
@@ -422,7 +495,11 @@ export default function App() {
   }
 
   // 消息流里额外插入的本地记录，插到对应提问消息之后
-  const allMessages = createMemo(() => [...messages()])
+  const allMessages = createMemo(() => {
+    // 执行中插入的消息显示在过程里，不单独占一条对话
+    const ids = new Set(effectiveSteerIds())
+    return messages().filter((message) => !(message?.type === 'user' && ids.has(message.id)))
+  })
 
   // 工作目录 → 会话的两级分组
   const workspaceGroups = createMemo<WorkspaceGroup[]>(() => {
@@ -559,6 +636,25 @@ export default function App() {
       })
       return [...older, ...merged, ...pending]
     })
+
+    // 认领执行中插入的消息，归到当前轮过程里
+    const pendingTexts = pendingSteers()
+    if (pendingTexts.length) {
+      const list = messages()
+      const remaining = [...pendingTexts]
+      let changed = false
+      for (let i = list.length - 1; i >= 0; i--) {
+        const message = list[i]
+        if (message?.type !== 'user') continue
+        const index = remaining.indexOf(String(message.text ?? '').trim())
+        if (index >= 0) {
+          addSteerId(message.id)
+          remaining.splice(index, 1)
+          changed = true
+        }
+      }
+      if (changed) setPendingSteers(remaining)
+    }
   }
 
   /** 找到视口里第一个可见的消息元素 */
@@ -877,6 +973,7 @@ export default function App() {
       setLocalMessages([])
       setLastSentImages([])
       setLastSentFiles([])
+      setPendingSteers([])
     }
     setInterruptNotice(null)
     const directory = sessions().find((session) => session.id === id)?.location?.directory
@@ -1738,6 +1835,8 @@ export default function App() {
           .filter((item) => item.kind === 'text')
           .map((item) => ({ name: item.name, dataUrl: item.dataUrl, size: item.size })),
       )
+      // 执行中插入的消息先记下文本，等消息出现在列表里再认领
+      if (running && text) setPendingSteers((prev) => [...prev, text])
       await refreshMessages()
     } catch (error) {
       if (!running) setSessionRunning(id, false)

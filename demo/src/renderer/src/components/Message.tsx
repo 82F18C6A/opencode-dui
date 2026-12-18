@@ -396,6 +396,9 @@ function AssistantMessage(props: {
                         </div>
                       )
                     }
+                    if (block.kind === 'steer') {
+                      return <div class="process-qa process-steer">追加信息: {block.text}</div>
+                    }
                     return <div class="process-text">{block.text}</div>
                   }}
                 </For>

@@ -4,6 +4,7 @@ export type Block =
   | { kind: 'reasoning'; text: string; ms?: number; key?: string }
   | { kind: 'tool'; id: string; name: string; state: unknown; time?: unknown; key?: string }
   | { kind: 'qa'; question: string; answer: string; key?: string }
+  | { kind: 'steer'; text: string; key?: string }
 
 export function toBlocks(content: readonly unknown[] | undefined): Block[] {
   const out: Block[] = []
