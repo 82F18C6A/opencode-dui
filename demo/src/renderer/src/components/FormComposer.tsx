@@ -55,10 +55,12 @@ export default function FormComposer(props: {
   submitting: boolean
   onSubmit: (answer: FormAnswer) => void
   onCancel: () => void
+  collapsed?: boolean
+  onToggle?: () => void
 }) {
   const [answers, setAnswers] = createSignal<FormAnswer>(initialAnswers(props.form))
   const [customs, setCustoms] = createSignal<Record<string, string>>({})
-  const [collapsed, setCollapsed] = createSignal(false)
+  const collapsed = () => Boolean(props.collapsed)
   let loadedFormId = props.form.id
 
   createEffect(() => {
@@ -284,7 +286,13 @@ export default function FormComposer(props: {
         </button>
       </div>
 
-      <button class="form-composer-handle" onClick={() => setCollapsed(!collapsed())}>
+      <button
+        class="form-composer-handle"
+        onClick={(event) => {
+          event.stopPropagation()
+          props.onToggle?.()
+        }}
+      >
         {collapsed() ? '展开提问' : '收起提问'}
       </button>
     </div>

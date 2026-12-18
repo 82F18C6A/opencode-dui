@@ -397,6 +397,29 @@ export default function App() {
 
   // 当前待回答的提问
   const activeForm = createMemo(() => forms()[0])
+  const [formCollapsed, setFormCollapsed] = createSignal(false)
+
+  // 换了一张表单就恢复展开
+  let lastFormId = ''
+  createEffect(() => {
+    const id = activeForm()?.id ?? ''
+    if (id !== lastFormId) {
+      lastFormId = id
+      setFormCollapsed(false)
+    }
+  })
+
+  /** 提问展开时点对话区其他位置收起；收起后点整个提问框展开 */
+  function onMainClick(event: MouseEvent) {
+    if (!activeForm()) return
+    const target = event.target as HTMLElement | null
+    const inForm = Boolean(target?.closest?.('.form-composer'))
+    if (formCollapsed()) {
+      if (inForm) setFormCollapsed(false)
+    } else if (!inForm) {
+      setFormCollapsed(true)
+    }
+  }
 
   // 消息流里额外插入的本地记录，插到对应提问消息之后
   const allMessages = createMemo(() => [...messages()])
@@ -1931,7 +1954,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main class="main">
+      <main class="main" onClick={onMainClick}>
         <header class="topbar">
           <Show when={activeSession()} fallback={<span class="muted">未选择会话</span>}>
             <span class="topbar-title">{activeSession()?.title ?? '未命名会话'}</span>
@@ -2070,6 +2093,8 @@ export default function App() {
                 submitting={submittingForm()}
                 onSubmit={(answer) => void replyForm(form(), answer)}
                 onCancel={() => void cancelForm(form())}
+                collapsed={formCollapsed()}
+                onToggle={() => setFormCollapsed(!formCollapsed())}
               />
             )}
           </Show>
