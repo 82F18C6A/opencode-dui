@@ -275,6 +275,8 @@ export default function App() {
   const [retryTick, setRetryTick] = createSignal(0)
   // agent 提问
   const [forms, setForms] = createSignal<FormInfo[]>([])
+  const [pendingFormSessions, setPendingFormSessions] = createSignal<Set<string>>(new Set())
+  let loadingPendingForms = false
   const [submittingForm, setSubmittingForm] = createSignal(false)
   // 本地记录的回答，插入消息流显示
   const [localMessages, setLocalMessages] = createSignal<any[]>([])
@@ -720,6 +722,38 @@ export default function App() {
     }
   }
 
+  /** 查询所有目录下待回答的提问，用于侧边栏标记 */
+  async function refreshPendingForms() {
+    if (!client || loadingPendingForms) return
+    loadingPendingForms = true
+    try {
+      const dirs = [
+        ...new Set(
+          sessions()
+            .map((session) => session.location?.directory)
+            .filter((dir): dir is string => Boolean(dir)),
+        ),
+      ]
+      const ids = new Set<string>()
+      for (const dir of dirs) {
+        try {
+          const res: any = await client.form.list({ location: { directory: dir } })
+          const list = res?.data ?? res ?? []
+          if (Array.isArray(list)) {
+            for (const form of list) {
+              if (form?.sessionID) ids.add(form.sessionID)
+            }
+          }
+        } catch {
+          // 单个目录查询失败不影响其他目录
+        }
+      }
+      setPendingFormSessions(ids)
+    } finally {
+      loadingPendingForms = false
+    }
+  }
+
   /** 拉取当前会话待回答的提问 */
   async function refreshForms() {
     if (!client) return
@@ -999,6 +1033,7 @@ export default function App() {
       void refreshMessages()
       void refreshPermissions()
       void refreshForms()
+      void refreshPendingForms()
     }, 350)
   }
 
@@ -1163,6 +1198,7 @@ export default function App() {
         void refreshPermissions()
         void refreshForms()
         void refreshSessions()
+        void refreshPendingForms()
         // 模型列表为空说明还没加载成功，继续重试
         if (!models().length) void loadModels()
       }, 2500)
@@ -1986,6 +2022,9 @@ export default function App() {
                                 <button class="session-item" onClick={() => void openSession(session.id)}>
                                   <Show when={running()[session.id]}>
                                     <span class="session-running" title="执行中" />
+                                  </Show>
+                                  <Show when={pendingFormSessions().has(session.id)}>
+                                    <span class="session-question" title="有待回答的提问">提问</span>
                                   </Show>
                                   <span
                                     class="session-title"
